@@ -817,7 +817,7 @@ size_t EveSOF::FillMeshAreaVector( Tr2MeshAreaVector* meshAreaVector, TriBatchTy
 		if( m_shareAreaEffects )
 		{
 			sharedKey = std::string( dna->GetDnaString() ) + "|" + std::to_string( hullIdx ) + "|" + std::to_string( int( areaType ) ) + "|" +
-					std::to_string( area->index ) + "|" + area->shader;
+					std::to_string( area->index ) + "|" + area->shader.c_str();
 			auto found = m_sharedAreaEffects.find( sharedKey );
 			if( found != m_sharedAreaEffects.end() )
 			{
