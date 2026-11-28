@@ -65,6 +65,9 @@ public:
 
 	bool LoadData( const char* filePath );
 
+	// drop the area effects shared while shareAreaEffects was on
+	void ClearSharedAreaEffects();
+
 private:
 	// creation
 	EveSpaceObject2Ptr CreateSpaceObject( const EveSOFDNAPtr dna ) const;
@@ -156,6 +159,7 @@ private:
 
 	// helper functions
 	size_t FillMeshAreaVector( Tr2MeshAreaVector* meshAreaVector, TriBatchType areaType, const EveSOFDNAPtr dna, size_t hullIdx, size_t meshIndexOffset ) const;
+	Tr2EffectPtr CreateAreaEffect( TriBatchType areaType, const EveSOFDNAPtr dna, const EveSOFDataMgr::HullAreas* area, const EveSOFDataMgr::GenericShaderData* shaderData ) const;
 	bool GenerateLodResourcePaths( std::string& mediumResPath, std::string& lowResPath, std::string& ultraResPath, const char* resPath, const char* usage ) const;
 	void GenerateDepthFromAreaVector( Tr2MeshBase* mesh, const Tr2MeshAreaVector* meshAreaVector, const EveSOFDNAPtr dna ) const;
 	void CreatePointLightData( const Vector3& pos, const float scale, const Color& color, const EveSOFDataMgr::PointLightAttachment* lightData ) const;
@@ -173,6 +177,13 @@ private:
 	bool m_allowFileCaching;
 
 	bool m_editorMode;
+
+	// While on, a mesh area's effect is built once per (DNA, hull, area type, area, shader) and the same effect
+	// goes to every later mesh built from that DNA: for static objects whose materials nothing edits per object,
+	// such as modular decor built part by part. Off by default.
+	bool m_shareAreaEffects;
+	mutable std::unordered_map<std::string, Tr2EffectPtr> m_sharedAreaEffects;
+	static constexpr size_t MAX_SHARED_AREA_EFFECTS = 4096;
 };
 
 TYPEDEF_BLUECLASS( EveSOF );

@@ -112,7 +112,8 @@ Color ModifyColor( const Color& color, float saturation, float brightness )
 EveSOF::EveSOF( IRoot* lockobj ) :
 	PARENTLOCK( m_dataMgr ),
 	m_allowFileCaching( true ),
-	m_editorMode( false )
+	m_editorMode( false ),
+	m_shareAreaEffects( false )
 {
 	// hard-coded names
 	m_depthOnlyEffectName = BlueSharedString( "depthonlyv5.fx" );
@@ -161,6 +162,15 @@ EveSOF::EveSOF( IRoot* lockobj ) :
 // --------------------------------------------------------------------------------
 EveSOF::~EveSOF()
 {
+}
+
+// --------------------------------------------------------------------------------
+// Description:
+//   Drops the area effects shared while shareAreaEffects was on
+// --------------------------------------------------------------------------------
+void EveSOF::ClearSharedAreaEffects()
+{
+	m_sharedAreaEffects.clear();
 }
 
 // --------------------------------------------------------------------------------
@@ -790,99 +800,43 @@ size_t EveSOF::FillMeshAreaVector( Tr2MeshAreaVector* meshAreaVector, TriBatchTy
 			return 0;
 		}
 
-		// every area has it's own shader, nothing we can share here
-		Tr2EffectPtr newShader;
-		newShader.CreateInstance();
-		newShader->StartUpdate();
-
 		bool castsShadows = false;
-		switch( areaType )
+		if( areaType == TRIBATCHTYPE_DECAL )
 		{
-		case TRIBATCHTYPE_DECAL:
-			newShader->SetOption( BlueSharedString( "SPACE_OBJECT_TRANSPARENCY" ), BlueSharedString( "SOT_CLIP" ) );
 			castsShadows = g_alphaCutoutShadowsEnabled;
-			break;
-		case TRIBATCHTYPE_TRANSPARENT:
-			newShader->SetOption( BlueSharedString( "SPACE_OBJECT_TRANSPARENCY" ), BlueSharedString( "SOT_TRANSPARENT" ) );
-			break;
-		case TRIBATCHTYPE_OPAQUE:
-			newShader->SetOption( BlueSharedString( "SPACE_OBJECT_TRANSPARENCY" ), BlueSharedString( "SOT_OPAQUE" ) );
+		}
+		else if( areaType == TRIBATCHTYPE_OPAQUE )
+		{
 			castsShadows = true;
-			break;
-		default:
-			break;
 		}
 
-		// construct res path of the shader
-		newShader->SetEffectPathName( dna->GetCompleteShaderPath( area->shader.c_str() ).c_str() );
-
-		// parameters
-		for( auto shaderParamIt = shaderData->parameters.begin(); shaderParamIt != shaderData->parameters.end(); ++shaderParamIt )
+		// every area has its own shader, unless shareAreaEffects is on: then the effect built for the same DNA,
+		// hull, area type and area is given to this mesh too, which skips building and rebuilding a Tr2Effect
+		Tr2EffectPtr newShader;
+		std::string sharedKey;
+		if( m_shareAreaEffects )
 		{
-			const Vector4* paramValue = dna->GetMeshAreaParameter( area->areaType, *shaderParamIt, &area->parameters, area->blockedMaterials );
-			if( paramValue )
+			sharedKey = std::string( dna->GetDnaString() ) + "|" + std::to_string( hullIdx ) + "|" + std::to_string( int( areaType ) ) + "|" +
+					std::to_string( area->index ) + "|" + area->shader;
+			auto found = m_sharedAreaEffects.find( sharedKey );
+			if( found != m_sharedAreaEffects.end() )
 			{
-				newShader->AddParameterVector4( *shaderParamIt, paramValue );
+				newShader = found->second;
 			}
 		}
-
-		// shader textures from the hull data
-		for( auto it = area->textures.begin(); it != area->textures.end(); ++it )
+		if( !newShader )
 		{
-			TRINITY_STATS_ZONE( "texture" );
-
-			// res path how it is from hull data
-			std::string highResPath = it->second.resFilePath;
-			// get's modified by the faction data
-			dna->ModifyTextureResPath( highResPath, m_allowFileCaching ? &m_existingFilesCache : nullptr );
-			// make three paths for the three LODs
-			std::string mediumResPath, lowResPath, ultraResPath;
-			newShader->AddResourceTexture2D( it->first, highResPath.c_str() );
-		}
-
-		size_t patternLayerCount = dna->GetPatternLayerCount();
-
-		// pattern textures
-		if( patternLayerCount > 0 )
-		{
-			bool deletePatterData = false;
-			auto pattern = dna->GetPatternApplicationData( deletePatterData );
-			newShader->SetOption( BlueSharedString( "SPACE_OBJECT_PPT_ENABLED" ), BlueSharedString( "SOPPT_ENABLED" ) );
-
-			for( size_t i = 0; i < patternLayerCount; ++i )
+			newShader = CreateAreaEffect( areaType, dna, &*area, shaderData );
+			if( m_shareAreaEffects )
 			{
-				const EveSOFDataMgr::PatternLayerData* patternLayerData = dna->GetPatternLayerData( pattern, i );
-
-				if( patternLayerData && dna->IsPatternLayerApplicableToArea( patternLayerData, area->areaType ) )
+				// bounded: many distinct DNAs over a long session start the cache over instead of growing it
+				if( m_sharedAreaEffects.size() >= MAX_SHARED_AREA_EFFECTS )
 				{
-					newShader->AddResourceTexture2D( patternLayerData->textureName, patternLayerData->textureResFilePath.c_str() );
-
-					// pattern textures almost always require a sampler change: repeat is boring....
-					newShader->AddSamplerOverride( BlueSharedString( std::string( patternLayerData->textureName.c_str() ) + "Sampler" ), patternLayerData->projectionAddressModeU, patternLayerData->projectionAddressModeV );
+					m_sharedAreaEffects.clear();
 				}
-			}
-			if( deletePatterData )
-			{
-				delete pattern;
+				m_sharedAreaEffects.emplace( sharedKey, newShader );
 			}
 		}
-		else
-		{
-			newShader->SetOption( BlueSharedString( "SPACE_OBJECT_PPT_ENABLED" ), BlueSharedString( "SOPPT_DISABLED" ) );
-		}
-
-		// default shader textures & parameters from the generic data
-		for( auto gtit = shaderData->defaultTextures.begin(); gtit != shaderData->defaultTextures.end(); ++gtit )
-		{
-			newShader->AddResourceTexture2D( gtit->first, gtit->second.resFilePath.c_str() );
-		}
-		for( auto gpit = shaderData->defaultParameters.begin(); gpit != shaderData->defaultParameters.end(); ++gpit )
-		{
-			newShader->AddParameterVector4( gpit->first, &gpit->second );
-		}
-
-		// that's it for setting up this shader, must rebuild cache on it!
-		newShader->EndUpdate();
 
 		// new mesharea
 		Tr2MeshAreaPtr newMeshArea;
@@ -898,6 +852,104 @@ size_t EveSOF::FillMeshAreaVector( Tr2MeshAreaVector* meshAreaVector, TriBatchTy
 	}
 
 	return hullAreas->size();
+}
+
+// --------------------------------------------------------------------------------
+// Description:
+//   Builds the effect of one hull mesh area from the DNA and the area's generic shader data
+// --------------------------------------------------------------------------------
+Tr2EffectPtr EveSOF::CreateAreaEffect( TriBatchType areaType, const EveSOFDNAPtr dna, const EveSOFDataMgr::HullAreas* area, const EveSOFDataMgr::GenericShaderData* shaderData ) const
+{
+	Tr2EffectPtr newShader;
+	newShader.CreateInstance();
+	newShader->StartUpdate();
+
+	switch( areaType )
+	{
+	case TRIBATCHTYPE_DECAL:
+		newShader->SetOption( BlueSharedString( "SPACE_OBJECT_TRANSPARENCY" ), BlueSharedString( "SOT_CLIP" ) );
+		break;
+	case TRIBATCHTYPE_TRANSPARENT:
+		newShader->SetOption( BlueSharedString( "SPACE_OBJECT_TRANSPARENCY" ), BlueSharedString( "SOT_TRANSPARENT" ) );
+		break;
+	case TRIBATCHTYPE_OPAQUE:
+		newShader->SetOption( BlueSharedString( "SPACE_OBJECT_TRANSPARENCY" ), BlueSharedString( "SOT_OPAQUE" ) );
+		break;
+	default:
+		break;
+	}
+
+	// construct res path of the shader
+	newShader->SetEffectPathName( dna->GetCompleteShaderPath( area->shader.c_str() ).c_str() );
+
+	// parameters
+	for( auto shaderParamIt = shaderData->parameters.begin(); shaderParamIt != shaderData->parameters.end(); ++shaderParamIt )
+	{
+		const Vector4* paramValue = dna->GetMeshAreaParameter( area->areaType, *shaderParamIt, &area->parameters, area->blockedMaterials );
+		if( paramValue )
+		{
+			newShader->AddParameterVector4( *shaderParamIt, paramValue );
+		}
+	}
+
+	// shader textures from the hull data
+	for( auto it = area->textures.begin(); it != area->textures.end(); ++it )
+	{
+		TRINITY_STATS_ZONE( "texture" );
+
+		// res path how it is from hull data
+		std::string highResPath = it->second.resFilePath;
+		// get's modified by the faction data
+		dna->ModifyTextureResPath( highResPath, m_allowFileCaching ? &m_existingFilesCache : nullptr );
+		// make three paths for the three LODs
+		std::string mediumResPath, lowResPath, ultraResPath;
+		newShader->AddResourceTexture2D( it->first, highResPath.c_str() );
+	}
+
+	size_t patternLayerCount = dna->GetPatternLayerCount();
+
+	// pattern textures
+	if( patternLayerCount > 0 )
+	{
+		bool deletePatterData = false;
+		auto pattern = dna->GetPatternApplicationData( deletePatterData );
+		newShader->SetOption( BlueSharedString( "SPACE_OBJECT_PPT_ENABLED" ), BlueSharedString( "SOPPT_ENABLED" ) );
+
+		for( size_t i = 0; i < patternLayerCount; ++i )
+		{
+			const EveSOFDataMgr::PatternLayerData* patternLayerData = dna->GetPatternLayerData( pattern, i );
+
+			if( patternLayerData && dna->IsPatternLayerApplicableToArea( patternLayerData, area->areaType ) )
+			{
+				newShader->AddResourceTexture2D( patternLayerData->textureName, patternLayerData->textureResFilePath.c_str() );
+
+				// pattern textures almost always require a sampler change: repeat is boring....
+				newShader->AddSamplerOverride( BlueSharedString( std::string( patternLayerData->textureName.c_str() ) + "Sampler" ), patternLayerData->projectionAddressModeU, patternLayerData->projectionAddressModeV );
+			}
+		}
+		if( deletePatterData )
+		{
+			delete pattern;
+		}
+	}
+	else
+	{
+		newShader->SetOption( BlueSharedString( "SPACE_OBJECT_PPT_ENABLED" ), BlueSharedString( "SOPPT_DISABLED" ) );
+	}
+
+	// default shader textures & parameters from the generic data
+	for( auto gtit = shaderData->defaultTextures.begin(); gtit != shaderData->defaultTextures.end(); ++gtit )
+	{
+		newShader->AddResourceTexture2D( gtit->first, gtit->second.resFilePath.c_str() );
+	}
+	for( auto gpit = shaderData->defaultParameters.begin(); gpit != shaderData->defaultParameters.end(); ++gpit )
+	{
+		newShader->AddParameterVector4( gpit->first, &gpit->second );
+	}
+
+	// that's it for setting up this shader, must rebuild cache on it!
+	newShader->EndUpdate();
+	return newShader;
 }
 
 // --------------------------------------------------------------------------------
