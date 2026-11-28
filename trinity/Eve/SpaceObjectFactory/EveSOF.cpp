@@ -179,6 +179,8 @@ void EveSOF::ClearSharedAreaEffects()
 // --------------------------------------------------------------------------------
 bool EveSOF::LoadData( const char* filePath )
 {
+	// effects built from the old data must not be reused
+	m_sharedAreaEffects.clear();
 	return m_dataMgr.LoadData( filePath );
 }
 
@@ -444,7 +446,7 @@ bool EveSOF::BuildChild( EveSpaceObject2* newObj, const char* dnaString, uint32_
 		{
 			CTr2MeshAreaVector meshAreas;
 			// We are purposely ignoring multi-hull logic assuming shared instanced meshes are single hull only
-			FillMeshAreaVector( &meshAreas, type, dna, 0, 0 );
+			FillMeshAreaVector( &meshAreas, type, dna, 0, 0, true );
 			for( auto area : meshAreas )
 			{
 				auto effect = area->GetMaterialInterface();
@@ -793,7 +795,7 @@ void EveSOF::GenerateDepthFromAreaVector( Tr2MeshBase* mesh, const Tr2MeshAreaVe
 // Description:
 //   Fill up mesh area vector given the hull and faction area data provided.
 // --------------------------------------------------------------------------------
-size_t EveSOF::FillMeshAreaVector( Tr2MeshAreaVector* meshAreaVector, TriBatchType areaType, const EveSOFDNAPtr dna, size_t hullIdx, size_t meshIndexOffset ) const
+size_t EveSOF::FillMeshAreaVector( Tr2MeshAreaVector* meshAreaVector, TriBatchType areaType, const EveSOFDNAPtr dna, size_t hullIdx, size_t meshIndexOffset, bool sharedInstanced ) const
 {
 	TRINITY_STATS_ZONE( __FUNCTION__ );
 
@@ -825,7 +827,7 @@ size_t EveSOF::FillMeshAreaVector( Tr2MeshAreaVector* meshAreaVector, TriBatchTy
 		if( m_shareAreaEffects )
 		{
 			sharedKey = std::string( dna->GetDnaString() ) + "|" + std::to_string( hullIdx ) + "|" + std::to_string( int( areaType ) ) + "|" +
-					std::to_string( area->index ) + "|" + area->shader.c_str();
+					std::to_string( area->index ) + "|" + area->shader.c_str() + ( sharedInstanced ? "|instanced" : "" );
 			auto found = m_sharedAreaEffects.find( sharedKey );
 			if( found != m_sharedAreaEffects.end() )
 			{
@@ -4154,7 +4156,7 @@ void EveSOF::CreatePlacement(
 			{
 				CTr2MeshAreaVector meshAreas;
 				// We are purposely ignoring multi-hull logic assuming shared instanced meshes are single hull only
-				FillMeshAreaVector( &meshAreas, type, extensionDna, 0, 0 );
+				FillMeshAreaVector( &meshAreas, type, extensionDna, 0, 0, true );
 				for( auto area : meshAreas )
 				{
 					auto effect = area->GetMaterialInterface();
