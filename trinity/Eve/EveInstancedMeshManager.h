@@ -290,6 +290,9 @@ private:
 
 
 	std::unordered_map<MeshKey, MeshData, KeyHasher> m_meshInstances;
+	// Rebuilt from m_meshInstances at the start of every binning pass; never held across calls.
+	std::vector<std::pair<const MeshKey*, MeshData*>> m_meshList;
+	static constexpr size_t MESH_BIN_GRAIN_SIZE = 8;
 	std::vector<std::pair<const EveSpacePerObjectData*, PerObjectDataHandle*>> m_perObjectData;
 	std::vector<SphereGroup> m_sphereGroups;
 	Tr2GpuStructuredBufferPtr m_perObjectDataBuffer;

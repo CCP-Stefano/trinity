@@ -820,21 +820,33 @@ void EveInstancedMeshManager::BinVisibleInstances( const std::initializer_list<s
 {
 	TRINITY_STATS_ZONE( __FUNCTION__ );
 
-	tbb::parallel_for_each(
-		begin( m_meshInstances ),
-		end( m_meshInstances ),
-		[&]( auto& kv ) {
-			auto& mesh = kv.first;
-			auto& meshInfo = kv.second;
-			if( !FindBatchAccumulator( batches, mesh.batchType ) )
-			{
-				meshInfo.totalVisibleInstances = 0;
-				return;
-			}
+	// Binning runs once per pass and once per shadow cascade, so per-call overhead matters.
+	// A flat key list gives tbb random access; parallel_for_each over the map's forward
+	// iterators feeds one task per key through a serial feeder.
+	m_meshList.clear();
+	m_meshList.reserve( m_meshInstances.size() );
+	for( auto& kv : m_meshInstances )
+	{
+		m_meshList.emplace_back( &kv.first, &kv.second );
+	}
 
-			auto [instanceCount, maxScreenSize] = BinVisibleInstances( mesh, meshInfo );
-			meshInfo.maxScreenSize = maxScreenSize;
-			meshInfo.totalVisibleInstances = instanceCount;
+	tbb::parallel_for(
+		tbb::blocked_range<size_t>( 0, m_meshList.size(), MESH_BIN_GRAIN_SIZE ),
+		[&]( const tbb::blocked_range<size_t>& range ) {
+			for( size_t k = range.begin(); k != range.end(); ++k )
+			{
+				const MeshKey& mesh = *m_meshList[k].first;
+				MeshData& meshInfo = *m_meshList[k].second;
+				if( !FindBatchAccumulator( batches, mesh.batchType ) )
+				{
+					meshInfo.totalVisibleInstances = 0;
+					continue;
+				}
+
+				auto [instanceCount, maxScreenSize] = BinVisibleInstances( mesh, meshInfo );
+				meshInfo.maxScreenSize = maxScreenSize;
+				meshInfo.totalVisibleInstances = instanceCount;
+			}
 		} );
 }
 
