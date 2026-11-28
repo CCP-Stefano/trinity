@@ -204,7 +204,10 @@ private:
 		uint32_t sphereGroupIndex = 0;
 		uint32_t perObjectDataIndex = 0;
 		uint32_t ownerIndex = 0;
-		IRootPtr owner; // Used for picking
+		// Used for picking. BluePtr, not IRootPtr: BlueBasicPtr's move assignment overwrites without
+		// unlocking, so moving MeshGroups (the swap in RemoveMeshGroup) leaked one owner reference
+		// per removed group. BluePtr's rvalue assignment goes through its copy assignment.
+		BluePtr<IRoot> owner;
 	};
 
 	class InstanceBuffer
