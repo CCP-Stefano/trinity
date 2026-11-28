@@ -16,6 +16,7 @@ const Be::ClassInfo* EveSOF::ExposeToBlue()
 		MAP_ATTRIBUTE( "dataMgr", m_dataMgr, "Holds all the source data to the ships", Be::READ )
 		MAP_ATTRIBUTE( "allowFileCaching", m_allowFileCaching, "Allow caching of \"file exists\" queries in SOF for better performance", Be::READWRITE )
 		MAP_ATTRIBUTE( "editorMode", m_editorMode, "When enabled some features will operate differently for the benefit of those editing sof data.", Be::READWRITE )
+		MAP_ATTRIBUTE( "shareAreaEffects", m_shareAreaEffects, "While on, mesh area effects built from the same DNA are built once and shared by every mesh built from it (static objects only); off by default", Be::READWRITE )
 
 		MAP_METHOD_AND_WRAP(
 			"Build",
@@ -54,6 +55,11 @@ const Be::ClassInfo* EveSOF::ExposeToBlue()
 			":param childTurret: child turret whose mesh materials will be modified\n"
 			":param faction: faction name" )
 
+
+		MAP_METHOD_AND_WRAP(
+			"ClearSharedAreaEffects",
+			ClearSharedAreaEffects,
+			"Drops the area effects shared while shareAreaEffects was on" )
 
 	EXPOSURE_END()
 }
